@@ -173,11 +173,48 @@ local peak right at the mutated position, inside the DBD:
 
 ---
 
+## Follow-up — Testing a stricter target (zinc-binding site), and finding a second artifact
+
+The DBD is ~half the protein, which makes "attribution lands somewhere in the
+DBD" a fairly easy bar. A much stricter, more falsifiable test: TP53 coordinates
+a single structural zinc ion through exactly 4 residues (Cys176, His179,
+Cys238, Cys242 — Cho et al. 1994, PDB 1TUP). Random chance of any of these 4
+exact positions appearing in a random top-10 (out of 393) is only ~9.8%.
+
+Initial result looked strong — **54.9%** of variants had a zinc-binding residue
+in their corrected top-10. But breaking it down by individual residue
+([`src/validate_zinc_site.py`](src/validate_zinc_site.py)) showed the effect
+was almost entirely carried by one position: His179 alone appeared in the
+top-10 for **42.1%** of variants, vs. 6.5%/11.2%/12.2% for the other three.
+That kind of single-position dominance was exactly the pattern that flagged
+position 297 as an artifact in Key Finding #1, so it got the same scrutiny
+([`src/investigate_position_179.py`](src/investigate_position_179.py)):
+
+- Hidden-state norm at position 179 is unremarkable (1.00x the sequence
+  median) on the wild-type sequence, a real distant mutant, and a random
+  control — same as 297, no "massive activation."
+- Unlike 297, position 179 does get mutated in this dataset (4/385 variants,
+  all pathogenic — consistent with disrupting the zinc site being severely
+  damaging). But attribution at 179 doesn't decay with distance from the
+  actual mutation the way a genuine local structural effect should
+  (correlation with distance: **+0.168**, i.e. essentially flat-to-slightly
+  positive — variants mutated 100-400 residues away show *higher* attribution
+  at 179 than variants mutated within 5 residues of it).
+
+**Conclusion:** this looks like a second, milder instance of the same
+IG-baseline-path artifact from Key Finding #1, not evidence that the model
+understands the zinc-binding site. Reported honestly rather than sold as a
+finding — residues 176, 238, and 242 individually show a modest, real
+enrichment (2.5x-5x over chance), but 179 is excluded from any claim pending
+further investigation.
+
+---
+
 ## Status
 
 ✅ Data pipeline, ESM2 embeddings, linear probe, Captum attribution, domain
-validation, and analysis notebook (`notebooks/analysis.ipynb`) all complete.
-Remaining: Streamlit explorer.
+validation, analysis notebook (`notebooks/analysis.ipynb`), and the
+zinc-binding-site follow-up all complete. Remaining: Streamlit explorer.
 
 ---
 
