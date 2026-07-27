@@ -1,0 +1,16 @@
+{
+  "baseline_accuracy": 0.6025974025974026,
+  "results": {
+    "mut_embeddings": {
+      "accuracy": 0.7714285714285715,
+      "auc": 0.8058091052512959
+    },
+    "delta_embeddings": {
+      "accuracy": 0.7714285714285715,
+      "auc": 0.8056400721208025
+    }
+  },
+  "best_feature_set": "mut_embeddings",
+  "n_folds": 5,
+  "n_variants": 385
+}
