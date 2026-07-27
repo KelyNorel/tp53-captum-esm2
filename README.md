@@ -68,6 +68,8 @@ filtering (232 pathogenic, 153 benign).
 | Mutant embedding (mean-pooled) | 0.771 | 0.806 |
 | Delta embedding (mutant − wild-type) | 0.771 | 0.806 |
 
+![ROC curve](figures/roc_curve.png)
+
 The probe clearly beats baseline. Whether it's looking at biologically sane
 positions to get there is the question the rest of this README answers.
 
@@ -109,6 +111,8 @@ position dominates (top-1 position varies across 203 of 393 residues; the most
 common one appears in only 5.5% of variants) — a healthy, variant-specific
 attribution profile.
 
+![Artifact correction](figures/artifact_correction.png)
+
 **Takeaway for anyone reusing IG-style attribution on single-point-mutation
 tasks:** positions that are invariant across your dataset can still receive
 large raw attribution simply due to how they interact with the network's
@@ -143,6 +147,8 @@ And splitting by label, controlling for mutation location:
 | Inside DBD | 97.7% | 98.2% |
 | Outside DBD | 1.8% | 6.7% |
 
+![Domain enrichment, confound-controlled](figures/domain_enrichment_controlled.png)
+
 **Honest conclusion:** the apparent 92.2% (pathogenic) vs. 28.8% (benign)
 domain-enrichment gap reported by label alone is *not* independent evidence
 that the probe treats pathogenic and benign variants differently — it's
@@ -159,13 +165,19 @@ additionally "understands" the DBD as a structural unit beyond that local
 effect (e.g., no sign of allosteric attribution to the DBD for mutations
 located elsewhere).
 
+As an example, the corrected attribution profile for a real hotspot variant
+(R282P, one of the six well-established TP53 mutation hotspots) shows a clear
+local peak right at the mutated position, inside the DBD:
+
+![Attribution profile example](figures/attribution_profile_example.png)
+
 ---
 
 ## Status
 
-✅ Data pipeline, ESM2 embeddings, linear probe, Captum attribution, and domain
-validation all complete. Remaining: Streamlit explorer, final notebook with
-figures.
+✅ Data pipeline, ESM2 embeddings, linear probe, Captum attribution, domain
+validation, and analysis notebook (`notebooks/analysis.ipynb`) all complete.
+Remaining: Streamlit explorer.
 
 ---
 
