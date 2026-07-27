@@ -1,0 +1,40 @@
+{
+  "n_variants": 385,
+  "dbd_range": [
+    102,
+    292
+  ],
+  "dbd_fraction_of_sequence": 0.4860050890585242,
+  "top1_corrected_position_in_dbd_rate": 0.6701298701298701,
+  "expected_rate_if_random": 0.4860050890585242,
+  "median_rank_of_mutated_position": 19.0,
+  "fraction_mutated_position_in_top10": 0.4909090909090909,
+  "by_label": {
+    "0": {
+      "n": 153,
+      "top1_in_dbd_rate": 0.2875816993464052,
+      "median_rank_of_mut_pos": 19.0,
+      "frac_mut_in_top10": 0.49019607843137253
+    },
+    "1": {
+      "n": 232,
+      "top1_in_dbd_rate": 0.9224137931034483,
+      "median_rank_of_mut_pos": 17.5,
+      "frac_mut_in_top10": 0.49137931034482757
+    }
+  },
+  "by_mutation_location": {
+    "False": {
+      "n": 125,
+      "top1_in_dbd_rate": 0.024
+    },
+    "True": {
+      "n": 260,
+      "top1_in_dbd_rate": 0.9807692307692307
+    }
+  },
+  "raw_attribution_artifact": {
+    "dominant_position": 297,
+    "fraction_of_variants": 0.9974025974025974
+  }
+}

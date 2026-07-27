@@ -1,0 +1,14 @@
+{
+  "protein": "P53_HUMAN",
+  "uniprot_id": "P04637",
+  "length": 393,
+  "features": [
+    {"type": "DNA binding domain", "start": 102, "end": 292, "source": "UniProt ft_dna_bind"},
+    {"type": "Oligomerization domain", "start": 325, "end": 356, "source": "UniProt Region"},
+    {"type": "Transactivation domain (acidic)", "start": 1, "end": 44, "source": "UniProt Region"},
+    {"type": "Disordered (N-term)", "start": 50, "end": 96, "source": "UniProt Region"},
+    {"type": "Disordered (C-term)", "start": 351, "end": 393, "source": "UniProt Region"},
+    {"type": "Basic C-terminal regulatory domain", "start": 368, "end": 387, "source": "UniProt Region"}
+  ],
+  "known_hotspots": [175, 245, 248, 249, 273, 282]
+}

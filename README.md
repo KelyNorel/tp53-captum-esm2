@@ -46,7 +46,8 @@ a biologically sane reason*."
 | Source | Content | Access |
 |---|---|---|
 | [ClinVar](https://www.ncbi.nlm.nih.gov/clinvar/) | TP53 missense variants, search: `TP53[gene] AND "missense variant"[molecular consequence] AND (Pathogenic[Clinical significance] OR Benign[Clinical significance])` — 1,019 rows exported as tabular text | Downloaded manually (see Setup) |
-| [UniProt P04637](https://www.uniprot.org/uniprotkb/P04637) | Canonical TP53 sequence (393 aa) + DNA-binding domain / region annotations | Downloaded manually / fetched via REST API |
+| [UniProt P04637](https://www.uniprot.org/uniprotkb/P04637) | Canonical TP53 sequence (393 aa) | Downloaded manually / fetched via REST API |
+| [UniProt P04637](https://www.uniprot.org/uniprotkb/P04637#family_and_domains) — Family & Domains | DNA-binding domain annotation (residues 102–292), evidence-coded from [PMID 16793544](https://pubmed.ncbi.nlm.nih.gov/16793544/), [PMID 18996393](https://pubmed.ncbi.nlm.nih.gov/18996393/), [PMID 20364130](https://pubmed.ncbi.nlm.nih.gov/20364130/); also oligomerization domain (325–356) and disordered regions | Fetched via UniProt REST API (`fields=ft_domain,ft_dna_bind,ft_region`), saved as `data/raw/uniprot_domains.json`. Known hotspots (R175, R245, R248, R249, R273, R282) added from established TP53 mutation literature |
 
 Not tracked in git: none — the ClinVar export and UniProt annotations are small
 text files and are committed directly (`data/raw/`), since this is a portfolio
@@ -68,17 +69,103 @@ filtering (232 pathogenic, 153 benign).
 | Delta embedding (mutant − wild-type) | 0.771 | 0.806 |
 
 The probe clearly beats baseline. Whether it's looking at biologically sane
-positions to get there is the open question this project is built to answer —
-see Captum attribution + domain validation below (in progress).
+positions to get there is the question the rest of this README answers.
+
+---
+
+## Key Finding #1 — The raw attribution was dominated by an artifact, not biology
+
+Running Captum Integrated Gradients (baseline = ESM2's `<mask>` token embedding
+at every position) on all 385 variants, the single most-attributed residue
+(the "top-1" position) was **position 297 in 384 of 385 variants (99.7%)** —
+regardless of where the actual mutation was. That's a red flag: no single fixed
+residue should drive every prediction.
+
+**Investigation ([`src/diagnose_artifact.py`](src/diagnose_artifact.py)):**
+- Position 297 sits just outside the DNA-binding domain (which ends at 292), in
+  a disordered linker region — not a metal-coordinating or otherwise special
+  residue.
+- Checked whether this was a ["massive activation"](https://arxiv.org/abs/2402.17762)-style
+  artifact (an outlier hidden-state norm, input-independent) — **ruled out**.
+  Position 297's final-layer hidden-state norm was completely unremarkable
+  (1.0x the sequence median) across the wild-type sequence, a real mutant, and
+  even a biologically meaningless random-amino-acid control sequence of the
+  same length. No hidden dimension showed the outlier magnitude (100x+) the
+  massive-activations literature reports.
+- The real explanation: **position 297 is never mutated in this dataset (0/385
+  variants)**. Its input embedding is essentially constant across every
+  example. Integrated Gradients measures sensitivity along the path from a
+  fixed baseline to the actual input — at a position whose "actual input" barely
+  varies across the dataset, that fixed delta can still interact strongly with
+  the network's sensitivity profile and produce a large, constant attribution
+  score, unrelated to pathogenicity. Confirms: the *one* variant where top-1
+  attribution wasn't 297 is the one that mutates position 295, two residues
+  away — close enough to perturb 297's local context and break the invariance.
+
+**Fix:** baseline-correct every position by its mean `|attribution|` across the
+full dataset before ranking (`src/validate_domain.py`). This removes any
+input-independent, constant-per-position bias. After correction, no single
+position dominates (top-1 position varies across 203 of 393 residues; the most
+common one appears in only 5.5% of variants) — a healthy, variant-specific
+attribution profile.
+
+**Takeaway for anyone reusing IG-style attribution on single-point-mutation
+tasks:** positions that are invariant across your dataset can still receive
+large raw attribution simply due to how they interact with the network's
+Jacobian along the baseline→input path — not because they're relevant to the
+label. Worth checking for before trusting a top-attributed position.
+
+---
+
+## Key Finding #2 — Corrected attribution localizes to the mutation, but doesn't show independent domain-level understanding
+
+With the artifact corrected, `src/validate_domain.py` checks whether attribution
+lines up with the DNA-binding domain (102–292, 48.6% of the 393-aa sequence):
+
+| Metric | Value |
+|---|---|
+| Top-1 attributed position falls inside DBD | 67.0% (vs. 48.6% expected by chance) |
+| Median rank of the actual mutated position | 19 / 393 |
+| Mutated position within corrected top-10 | 49.1% of variants |
+
+That 67.0% vs. 48.6% looks like a clean win — until it's decomposed. Splitting
+by whether the mutation itself falls inside the DBD:
+
+| Mutation location | N | Top-1 attribution lands in DBD |
+|---|---|---|
+| Inside DBD | 260 | 98.1% |
+| Outside DBD | 125 | 2.4% |
+
+And splitting by label, controlling for mutation location:
+
+| Mutation location | Benign | Pathogenic |
+|---|---|---|
+| Inside DBD | 97.7% | 98.2% |
+| Outside DBD | 1.8% | 6.7% |
+
+**Honest conclusion:** the apparent 92.2% (pathogenic) vs. 28.8% (benign)
+domain-enrichment gap reported by label alone is *not* independent evidence
+that the probe treats pathogenic and benign variants differently — it's
+almost entirely inherited from real TP53 biology already baked into the
+dataset: 93.5% of pathogenic variants here are located inside the DBD, vs.
+only 28.1% of benign ones (well-established — that's where the hotspots are).
+Once mutation location is held fixed, pathogenic and benign variants get
+statistically indistinguishable attribution behavior. What the corrected
+attribution *does* reliably show is strong **local** sensitivity — it
+consistently attributes highly near wherever the sequence was actually
+perturbed (median rank 19/393) — which is a real, biologically sane property
+for a variant-effect probe to have. There's no evidence here that the model
+additionally "understands" the DBD as a structural unit beyond that local
+effect (e.g., no sign of allosteric attribution to the DBD for mutations
+located elsewhere).
 
 ---
 
 ## Status
 
-🚧 In progress. Done: data pipeline, ESM2 embeddings, linear probe. Running now:
-Captum Integrated Gradients attribution across all 385 variants. Next: validate
-attributions against the DNA-binding domain, build the Streamlit explorer, finish
-this README with the full narrative and figures.
+✅ Data pipeline, ESM2 embeddings, linear probe, Captum attribution, and domain
+validation all complete. Remaining: Streamlit explorer, final notebook with
+figures.
 
 ---
 
@@ -107,6 +194,7 @@ python src/data_prep.py        # ClinVar + UniProt -> data/processed/tp53_varian
 python src/embeddings.py       # ESM2 embeddings -> data/processed/tp53_embeddings.npz
 python src/probe.py            # linear probe -> models/linear_probe.joblib
 python src/attribution.py      # Captum Integrated Gradients -> data/processed/tp53_attributions.npz
+python src/diagnose_artifact.py # (optional) investigates the position-297 attribution artifact, see Key Finding #1
 python src/validate_domain.py  # attribution vs. DNA-binding domain validation
 streamlit run app.py           # interactive explorer
 ```
@@ -137,6 +225,7 @@ tp53-captum-esm2/
 │   ├── embeddings.py      # ESM2 embeddings (frozen)
 │   ├── probe.py           # linear probe, cross-validated
 │   ├── attribution.py     # Captum Integrated Gradients
+│   ├── diagnose_artifact.py # investigates the position-297 attribution artifact
 │   └── validate_domain.py # attribution vs. known DNA-binding domain
 ├── notebooks/
 ├── figures/
