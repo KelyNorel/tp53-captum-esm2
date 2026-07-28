@@ -210,11 +210,63 @@ further investigation.
 
 ---
 
+## Key Finding #3 — It's the baseline (N=1 vs. many), not Captum or IG
+
+Key Finding #1 fixed the position-297 artifact by baseline-correcting Captum's
+raw output after the fact. That raises a sharper question: was the artifact
+really about *Captum*, or just about using a single fixed baseline — i.e. a
+sample size of one — to define "no information about this residue"?
+
+**Why not just use Captum's own `GradientShap`?** It would have been the easy
+answer — Captum ships an implementation of Expected Gradients under that
+name. But `GradientShap` *is* SHAP's algorithm (Erion et al. 2019), just
+inside the Captum package — using it wouldn't test anything genuinely
+different from Captum's `IntegratedGradients`, it'd just be relabeling the
+same comparison. Instead, three genuinely distinct configurations were run
+and compared head-to-head, reporting both the per-variant exact-match rate
+and residue-level coverage (of all the distinct residues actually mutated in
+each method's tested set, how many did it correctly flag as top-1 for at
+least one variant — [`src/compare_methods_coverage.py`](src/compare_methods_coverage.py)):
+
+| Method | Baseline | Variants tested | Exact match (per variant) | Distinct residues recovered |
+|---|---|---|---|---|
+| Captum `IntegratedGradients` ([`attribution.py`](src/attribution.py)) | 1 fixed (`<mask>` everywhere) | 385 | 37.9% | 107/209 (51.2%) |
+| `shap.GradientExplainer` ([`validate_shap.py`](src/validate_shap.py)) — Expected Gradients | 20 real sequences, averaged | 60 | 86.7% | 45/52 (86.5%) |
+| Captum `IntegratedGradients`, multi-baseline ([`attribution_multi_baseline.py`](src/attribution_multi_baseline.py)) | 10 real sequences, averaged, using nothing but Captum's own IG primitive | 60 | 80.0% | 43/54 (79.6%) |
+
+**Confirmed:** using Captum's own `IntegratedGradients`, with no SHAP
+involved, but averaging over 10 real baselines instead of 1 fixed one, gets
+almost identical performance to SHAP's Expected Gradients (80.0% vs. 86.7%
+exact match; 79.6% vs. 86.5% residue coverage) — both dramatically better
+than the single-baseline version (37.9% / 51.2%), and neither shows any trace
+of a position-297-style artifact (top-1 position was unique across
+45-48 of the 60 tested variants in both). **The single fixed baseline was the
+root cause, not the IG algorithm or the Captum library** — the same fix is
+available without ever leaving Captum, just by choosing a better baseline
+strategy.
+
+This mirrors a lesson from my own earlier work on evaluation bias in
+computational biology (Norel R, Rice JJ, Stolovitzky G, 2011, ["The
+self-assessment trap: can we all be better than
+average?"](https://doi.org/10.1038/msb.2011.70), *Molecular Systems Biology*
+7:537): judging something against a single reference point — one baseline,
+one metric, one held-out judge — is a sample of size one, with all the
+idiosyncratic noise that implies. Aggregating over several independent
+references, rather than trusting any single one, is exactly what let a
+DREAM2 challenge's aggregate prediction beat every individual team (Figure 1
+below) — the same statistical principle, applied here to attribution
+baselines instead of challenge submissions.
+
+![Figure 1 from Norel, Rice & Stolovitzky (2011), Mol Syst Biol 7:537](figures/self_assessment_trap_fig1.png)
+
+---
+
 ## Status
 
 ✅ Data pipeline, ESM2 embeddings, linear probe, Captum attribution, domain
-validation, analysis notebook (`notebooks/analysis.ipynb`), and the
-zinc-binding-site follow-up all complete. Remaining: Streamlit explorer.
+validation, analysis notebook (`notebooks/analysis.ipynb`), zinc-binding-site
+follow-up, Streamlit explorer, and the SHAP/multi-baseline cross-validation
+(Key Finding #3) all complete.
 
 ---
 
@@ -239,13 +291,18 @@ pip install -r requirements.txt
 ### Run the pipeline
 
 ```bash
-python src/data_prep.py        # ClinVar + UniProt -> data/processed/tp53_variants.csv
-python src/embeddings.py       # ESM2 embeddings -> data/processed/tp53_embeddings.npz
-python src/probe.py            # linear probe -> models/linear_probe.joblib
-python src/attribution.py      # Captum Integrated Gradients -> data/processed/tp53_attributions.npz
-python src/diagnose_artifact.py # (optional) investigates the position-297 attribution artifact, see Key Finding #1
-python src/validate_domain.py  # attribution vs. DNA-binding domain validation
-streamlit run app.py           # interactive explorer
+python src/data_prep.py            # ClinVar + UniProt -> data/processed/tp53_variants.csv
+python src/embeddings.py           # ESM2 embeddings -> data/processed/tp53_embeddings.npz
+python src/probe.py                # linear probe -> models/linear_probe.joblib
+python src/attribution.py          # Captum IG, single <mask> baseline -> tp53_attributions.npz
+python src/diagnose_artifact.py    # (optional) investigates the position-297 artifact, Key Finding #1
+python src/validate_domain.py      # attribution vs. DNA-binding domain, Key Finding #2
+python src/validate_zinc_site.py   # stricter zinc-binding-site test, follow-up
+python src/investigate_position_179.py  # (optional) investigates a second artifact candidate
+python src/validate_shap.py        # SHAP GradientExplainer cross-validation, Key Finding #3
+python src/attribution_multi_baseline.py  # Captum IG, multi-baseline, Key Finding #3
+python src/compare_methods_coverage.py    # final 3-way method comparison table
+streamlit run app.py               # interactive explorer
 ```
 
 ---
@@ -253,10 +310,11 @@ streamlit run app.py           # interactive explorer
 ## Stack
 
 - **ESM2** (`facebook/esm2_t12_35M_UR50D`) — frozen protein language model
-- **Captum** — Integrated Gradients attribution
+- **Captum** — Integrated Gradients attribution (single and multi-baseline)
+- **SHAP** — GradientExplainer (Expected Gradients), cross-validation
 - **scikit-learn** — linear probe (logistic regression)
 - **HuggingFace Transformers, PyTorch** — model loading and inference
-- **Streamlit** — interactive variant explorer
+- **Streamlit, Plotly** — interactive variant explorer
 - **ClinVar, UniProt** — labels and biological ground truth
 
 ---
@@ -270,12 +328,17 @@ tp53-captum-esm2/
 │   └── processed/        # cleaned variant dataset, embeddings, attributions
 ├── models/                # trained linear probe + CV results
 ├── src/
-│   ├── data_prep.py       # ClinVar + UniProt -> labeled variant dataset
-│   ├── embeddings.py      # ESM2 embeddings (frozen)
-│   ├── probe.py           # linear probe, cross-validated
-│   ├── attribution.py     # Captum Integrated Gradients
-│   ├── diagnose_artifact.py # investigates the position-297 attribution artifact
-│   └── validate_domain.py # attribution vs. known DNA-binding domain
+│   ├── data_prep.py                    # ClinVar + UniProt -> labeled variant dataset
+│   ├── embeddings.py                   # ESM2 embeddings (frozen)
+│   ├── probe.py                        # linear probe, cross-validated
+│   ├── attribution.py                  # Captum IG, single <mask> baseline
+│   ├── diagnose_artifact.py            # investigates the position-297 artifact
+│   ├── validate_domain.py              # attribution vs. known DNA-binding domain
+│   ├── validate_zinc_site.py           # stricter zinc-binding-site test
+│   ├── investigate_position_179.py     # investigates a second artifact candidate
+│   ├── validate_shap.py                # SHAP GradientExplainer cross-validation
+│   ├── attribution_multi_baseline.py   # Captum IG, multi-baseline (no SHAP)
+│   └── compare_methods_coverage.py     # final 3-way method comparison
 ├── notebooks/
 ├── figures/
 ├── app.py                 # Streamlit explorer

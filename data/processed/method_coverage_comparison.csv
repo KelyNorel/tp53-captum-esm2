@@ -1,0 +1,4 @@
+method,n_variants,n_unique_positions,exact_match_rate,recovered_positions,coverage_rate
+"Captum IG, single <mask> baseline (all 385)",385,209,0.37922077922077924,107,0.5119617224880383
+"SHAP GradientExplainer, n=60 subsample",60,52,0.8666666666666667,45,0.8653846153846154
+"Captum IG, multi-baseline (N=10), n=60 subsample",60,54,0.8,43,0.7962962962962963
