@@ -37,7 +37,7 @@ a biologically sane reason*."
 | Reference sequence validation | Every parsed wild-type residue is checked against UniProt P04637 before use | 0 mismatches across 385 variants — confirms the transcript/isoform choice above is correct, not assumed |
 | ESM2 model size | `esm2_t12_35M_UR50D` (35M params) | Same reasoning as [esm-variant-agent](https://github.com/KelyNorel/esm-variant-agent): small enough to run fast on a laptop CPU, plenty of capacity for a single 393-aa protein |
 | Embedding feature | Mean-pooled mutant-sequence embedding | Tested against `mutant − wild-type` delta embedding; both gave *identical* CV performance (see Results) — expected, since wild-type is constant across all variants, so after standardization the two feature sets are affine-equivalent. Kept as a documented sanity check, not a finding |
-| Attribution baseline | ESM2 `<mask>` token embedding at every position | Standard choice for masked-LM-pretrained models — attribution is measured relative to "no information about this residue," which is what `<mask>` represents during pretraining |
+| Attribution baseline | ESM2 `<mask>` token embedding at every position | **Not Captum's default** — if you don't pass `baselines` to `IntegratedGradients`, it defaults to an all-zeros tensor. We chose the `<mask>` token instead: a standard convention for masked-LM-pretrained models, since attribution is then measured relative to "no information about this residue," which is literally what `<mask>` represents during pretraining. As Key Finding #3 shows, this specific choice (mask vs. zero) likely wasn't the real issue — *any* single fixed baseline is a sample of size one, and either one probably would have produced some version of the position-297 artifact. Not tested directly, but the fix (multiple baselines, averaged) doesn't depend on which single baseline you'd have started from |
 
 ---
 
@@ -48,6 +48,7 @@ a biologically sane reason*."
 | [ClinVar](https://www.ncbi.nlm.nih.gov/clinvar/) | TP53 missense variants, search: `TP53[gene] AND "missense variant"[molecular consequence] AND (Pathogenic[Clinical significance] OR Benign[Clinical significance])` — 1,019 rows exported as tabular text | Downloaded manually (see Setup) |
 | [UniProt P04637](https://www.uniprot.org/uniprotkb/P04637) | Canonical TP53 sequence (393 aa) | Downloaded manually / fetched via REST API |
 | [UniProt P04637](https://www.uniprot.org/uniprotkb/P04637#family_and_domains) — Family & Domains | DNA-binding domain annotation (residues 102–292), evidence-coded from [PMID 16793544](https://pubmed.ncbi.nlm.nih.gov/16793544/), [PMID 18996393](https://pubmed.ncbi.nlm.nih.gov/18996393/), [PMID 20364130](https://pubmed.ncbi.nlm.nih.gov/20364130/); also oligomerization domain (325–356) and disordered regions | Fetched via UniProt REST API (`fields=ft_domain,ft_dna_bind,ft_region`), saved as `data/raw/uniprot_domains.json`. Known hotspots (R175, R245, R248, R249, R273, R282) added from established TP53 mutation literature |
+| Zinc-binding site (Cys176, His179, Cys238, Cys242) | Structural zinc ion coordination in the DBD, used for the stricter follow-up test | Cho Y, Gorina S, Jeffrey PD, Pavletich NP (1994) "Crystal structure of a p53 tumor suppressor-DNA complex: understanding tumorigenic mutations." *Science* 265(5170):346-355. [PMID 8023157](https://pubmed.ncbi.nlm.nih.gov/8023157/), structure [PDB 1TUP](https://www.rcsb.org/structure/1TUP) |
 
 Not tracked in git: none — the ClinVar export and UniProt annotations are small
 text files and are committed directly (`data/raw/`), since this is a portfolio
@@ -235,13 +236,20 @@ least one variant — [`src/compare_methods_coverage.py`](src/compare_methods_co
 | Captum `IntegratedGradients`, multi-baseline ([`attribution_multi_baseline.py`](src/attribution_multi_baseline.py)) | 10 real sequences, averaged, using nothing but Captum's own IG primitive | 60 | 80.0% | 43/54 (79.6%) |
 
 **Confirmed:** using Captum's own `IntegratedGradients`, with no SHAP
-involved, but averaging over 10 real baselines instead of 1 fixed one, gets
-almost identical performance to SHAP's Expected Gradients (80.0% vs. 86.7%
-exact match; 79.6% vs. 86.5% residue coverage) — both dramatically better
-than the single-baseline version (37.9% / 51.2%), and neither shows any trace
-of a position-297-style artifact (top-1 position was unique across
-45-48 of the 60 tested variants in both). **The single fixed baseline was the
-root cause, not the IG algorithm or the Captum library** — the same fix is
+involved, but averaging over 10 real baselines instead of 1 fixed one, closes
+almost all of the gap to SHAP's Expected Gradients (80.0% vs. 86.7% exact
+match; 79.6% vs. 86.5% residue coverage) — both dramatically better than the
+single-baseline version (37.9% / 51.2%), and neither shows any trace of a
+position-297-style artifact (top-1 position was unique across 45-48 of the
+60 tested variants in both). SHAP still comes out ~6-7 points ahead in both
+metrics — plausibly just from using twice as many background samples (20 vs.
+10; not tested at matched N), or from some other detail of Expected
+Gradients' sampling scheme — so this isn't "the two are literally
+interchangeable." What it does confirm: **the overwhelming majority of the
+gap between the original single-baseline result and either fix is explained
+by baseline *count*, not by IG vs. SHAP or Captum vs. any other library** —
+same conclusion, just not overclaiming exact equivalence. The same
+core fix is
 available without ever leaving Captum, just by choosing a better baseline
 strategy.
 
